@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Sklep z Liquidami</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #111318);
+      --card: var(--tg-theme-secondary-bg-color, #1c1f27);
+      --text: var(--tg-theme-text-color, #f4f4f5);
+      --hint: var(--tg-theme-hint-color, #9ca3af);
+      --btn: var(--tg-theme-button-color, #3b82f6);
+      --btn-text: var(--tg-theme-button-text-color, #ffffff);
+      --border: rgba(255, 255, 255, 0.08);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px 14px 90px; }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    header h1 { font-size: 20px; font-weight: 700; }
+    .badge { background: var(--card); padding: 5px 10px; border-radius: 999px; font-size: 12px; color: var(--hint); }
+    .cats { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 10px; scrollbar-width: none; }
+    .cats::-webkit-scrollbar { display: none; }
+    .cat { white-space: nowrap; padding: 7px 14px; border-radius: 999px; background: var(--card); color: var(--hint); font-size: 13px; border: 1px solid var(--border); cursor: pointer; }
+    .cat.active { background: var(--btn); color: var(--btn-text); border-color: transparent; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+    .emoji { font-size: 32px; text-align: center; padding: 12px 0; background: rgba(255,255,255,0.03); border-radius: 10px; margin-bottom: 10px; }
+    .title { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+    .meta { font-size: 11px; color: var(--hint); margin-bottom: 8px; }
+    .price-row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+    .price { font-size: 15px; font-weight: 700; }
+    .add-btn { background: var(--btn); color: var(--btn-text); border: none; border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .qty { display: flex; align-items: center; gap: 6px; }
+    .qty button { width: 26px; height: 26px; border-radius: 7px; border: none; background: var(--btn); color: var(--btn-text); font-weight: 700; cursor: pointer; }
+    .qty span { font-size: 13px; font-weight: 600; min-width: 16px; text-align: center; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.65); display: none; align-items: flex-end; justify-content: center; z-index: 100; }
+    .modal-bg.open { display: flex; }
+    .modal { width: 100%; max-width: 480px; background: var(--card); border-radius: 20px 20px 0 0; padding: 18px; max-height: 85vh; overflow-y: auto; }
+    .modal h2 { font-size: 18px; margin-bottom: 12px; display: flex; justify-content: space-between; }
+    .close-btn { background: none; border: none; color: var(--hint); font-size: 20px; cursor: pointer; }
+    .cart-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+    .field { margin-top: 12px; }
+    .field label { display: block; font-size: 12px; color: var(--hint); margin-bottom: 4px; }
+    .field input, .field textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 10px; font-size: 14px; outline: none; }
+    .total { display: flex; justify-content: space-between; font-size: 16px; font-weight: 700; margin-top: 14px; }
+    .submit-btn { width: 100%; margin-top: 14px; padding: 12px; border: none; border-radius: 12px; background: var(--btn); color: var(--btn-text); font-size: 15px; font-weight: 700; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>💨 Liquid Shop</h1>
+    <span class="badge">18+ • Szybka wysyłka</span>
+  </header>
+  <div class="cats" id="cats"></div>
+  <div class="grid" id="grid"></div>
+  <div class="modal-bg" id="cartModal">
+    <div class="modal">
+      <h2>
+        Twój koszyk
+        <button class="close-btn" onclick="toggleCart(false)">✕</button>
+      </h2>
+      <div id="cartItems"></div>
+      <div class="total">
+        <span>Razem:</span>
+        <span id="cartTotal">0 zł</span>
+      </div>
+      <div class="field">
+        <label>Imię i nazwisko</label>
+        <input id="custName" placeholder="Jan Kowalski" />
+      </div>
+      <div class="field">
+        <label>Telefon / paczkomat / adres</label>
+        <textarea id="custAddress" rows="2" placeholder="np. 600 123 456, Paczkomat GDA01A"></textarea>
+      </div>
+      <button class="submit-btn" onclick="submitOrder()">Złóż zamówienie</button>
+    </div>
+  </div>
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+    const PRODUCTS = [
+      { id: 1, name: "Mango Ice", cat: "Sole 20mg", vol: "10 ml • 20 mg/ml", price: 29, emoji: "🥭" },
+      { id: 2, name: "Blueberry Mint", cat: "Sole 20mg", vol: "10 ml • 20 mg/ml", price: 29, emoji: "🫐" },
+      { id: 3, name: "Watermelon Lush", cat: "Sole 20mg", vol: "10 ml • 20 mg/ml", price: 32, emoji: "🍉" },
+      { id: 4, name: "Strawberry Kiwi", cat: "Freebase", vol: "10 ml • 6 mg/ml", price: 24, emoji: "🍓" },
+      { id: 5, name: "Cola Lime", cat: "Freebase", vol: "10 ml • 3 mg/ml", price: 24, emoji: "🍋" },
+      { id: 6, name: "Peach Tea", cat: "Longfill", vol: "60 ml (10 ml arom.)", price: 39, emoji: "🍑" },
+    ];
+    const CATS = ["Wszystkie", ...new Set(PRODUCTS.map(p => p.cat))];
+    let activeCat = "Wszystkie";
+    const cart = {};
+    function renderCats() {
+      const el = document.getElementById("cats");
+      el.innerHTML = CATS.map(c => `<div class="cat ${c === activeCat ? 'active' : ''}" onclick="setCat('${c}')">${c}</div>`).join("");
+    }
+    function setCat(c) { activeCat = c; renderCats(); renderProducts(); }
+    function renderProducts() {
+      const el = document.getElementById("grid");
+      const list = activeCat === "Wszystkie" ? PRODUCTS : PRODUCTS.filter(p => p.cat === activeCat);
+      el.innerHTML = list.map(p => {
+        const q = cart[p.id] || 0;
+        return `
+          <div class="card">
+            <div>
+              <div class="emoji">${p.emoji}</div>
+              <div class="title">${p.name}</div>
+              <div class="meta">${p.vol}</div>
+            </div>
+            <div class="price-row">
+              <span class="price">${p.price} zł</span>
+              ${q === 0
+                ? `<button class="add-btn" onclick="changeQty(${p.id}, 1)">Dodaj</button>`
+                : `<div class="qty"><button onclick="changeQty(${p.id}, -1)">-</button><span>${q}</span><button onclick="changeQty(${p.id}, 1)">+</button></div>`
+              }
+            </div>
+          </div>`;
+      }).join("");
+    }
+    function changeQty(id, delta) {
+      const next = (cart[id] || 0) + delta;
+      if (next <= 0) delete cart[id];
+      else cart[id] = next;
+      renderProducts();
+      updateMainButton();
+    }
+    function getCartSummary() {
+      let total = 0, count = 0;
+      const items = [];
+      for (const [id, qty] of Object.entries(cart)) {
+        const p = PRODUCTS.find(x => x.id === Number(id));
+        if (!p) continue;
+        total += p.price * qty;
+        count += qty;
+        items.push({ id: p.id, name: p.name, vol: p.vol, qty, price: p.price });
+      }
+      return { items, total, count };
+    }
+    function updateMainButton() {
+      const { total, count } = getCartSummary();
+      if (count > 0) {
+        tg.MainButton.setText(`Koszyk (${count}) • ${total} zł`);
+        tg.MainButton.show();
+      } else {
+        tg.MainButton.hide();
+      }
+    }
+    function toggleCart(open) {
+      const modal = document.getElementById("cartModal");
+      if (open) {
+        const { items, total } = getCartSummary();
+        document.getElementById("cartItems").innerHTML = items.map(i =>
+          `<div class="cart-item"><span>${i.name} × ${i.qty} <small style="color:var(--hint)">(${i.vol})</small></span><b>${i.price * i.qty} zł</b></div>`
+        ).join("");
+        document.getElementById("cartTotal").textContent = `${total} zł`;
+        modal.classList.add("open");
+      } else {
+        modal.classList.remove("open");
+      }
+    }
+    tg.MainButton.onClick(() => toggleCart(true));
+    async function submitOrder() {
+      const name = document.getElementById("custName").value.trim();
+      const address = document.getElementById("custAddress").value.trim();
+      if (!name || !address) {
+        tg.showAlert("Uzupełnij imię, nazwisko oraz dane do wysyłki.");
+        return;
+      }
+      const { items, total } = getCartSummary();
+      const payload = {
+        items, total, customer_name: name, address,
+        user_id: tg.initDataUnsafe?.user?.id || 0,
+        username: tg.initDataUnsafe?.user?.username || ""
+      };
+      const res = await fetch("/api/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        tg.showAlert("Zamówienie przyjęte! Szczegóły wysłaliśmy w czacie z botem.");
+        tg.close();
+      } else {
+        tg.showAlert("Błąd przy wysyłaniu zamówienia. Spróbuj ponownie.");
+      }
+    }
+    renderCats();
+    renderProducts();
+  </script>
+</body>
+</html>
